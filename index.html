@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Overhead Bay Radar</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --panel: #131822;
+      --panel-border: #222b3a;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --green: #3fb950;
+      --amber: #d29922;
+      --red: #f85149;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.5;
+      padding: 1.25rem;
+      max-width: 860px;
+      margin: 0 auto;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      padding-bottom: 1rem;
+      border-bottom: 1px solid var(--panel-border);
+      margin-bottom: 1.25rem;
+    }
+
+    h1 {
+      font-size: 1.25rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+
+    .subtitle {
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .badge-row {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      padding: 0.25rem 0.6rem;
+      border-radius: 999px;
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      color: var(--text);
+    }
+
+    .pill.auth { border-color: var(--green); color: var(--green); }
+    .pill.free { border-color: var(--accent); color: var(--accent); }
+
+    button {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--panel-border);
+      padding: 0.4rem 0.75rem;
+      border-radius: 6px;
+      font-size: 0.82rem;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+
+    button:hover { border-color: var(--accent); }
+    button.primary {
+      background: var(--accent);
+      color: #0b0e14;
+      border-color: var(--accent);
+      font-weight: 600;
+    }
+    button.danger { border-color: var(--red); color: var(--red); }
+
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 0.75rem;
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      border-radius: 10px;
+      padding: 1rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+    }
+
+    label {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+
+    input, select {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--panel-border);
+      border-radius: 6px;
+      padding: 0.45rem 0.6rem;
+      font-family: var(--mono);
+      font-size: 0.85rem;
+      width: 100%;
+    }
+
+    .coord-inputs {
+      display: flex;
+      gap: 0.4rem;
+    }
+
+    .drawer {
+      display: none;
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      border-radius: 10px;
+      padding: 1rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .drawer.open { display: block; }
+
+    .drawer p {
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin-bottom: 0.75rem;
+    }
+
+    .drawer-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr auto;
+      gap: 0.5rem;
+      align-items: end;
+    }
+
+    @media (max-width: 640px) {
+      .drawer-grid { grid-template-columns: 1fr; }
+    }
+
+    .status-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-bottom: 0.85rem;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .error-banner {
+      display: none;
+      background: rgba(248, 81, 73, 0.12);
+      border: 1px solid var(--red);
+      color: #ffa198;
+      padding: 0.7rem 0.9rem;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      margin-bottom: 1rem;
+    }
+
+    .flight-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      border-radius: 10px;
+      padding: 1rem;
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 0.75rem;
+      align-items: center;
+    }
+
+    @media (max-width: 600px) {
+      .card { grid-template-columns: 1fr; }
+    }
+
+    .callsign-row {
+      display: flex;
+      align-items: baseline;
+      gap: 0.6rem;
+      flex-wrap: wrap;
+    }
+
+    .callsign {
+      font-family: var(--mono);
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: var(--accent);
+    }
+
+    .airline {
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .route {
+      font-size: 1rem;
+      font-weight: 600;
+      margin: 0.25rem 0;
+    }
+
+    .route span.arrow { color: var(--muted); margin: 0 0.35rem; }
+
+    .sky-cue {
+      font-size: 0.85rem;
+      color: var(--text);
+    }
+
+    .sky-cue strong { color: var(--green); }
+
+    .telemetry {
+      text-align: right;
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      color: var(--muted);
+      display: flex;
+      flex-direction: column;
+      gap: 0.2rem;
+    }
+
+    @media (max-width: 600px) {
+      .telemetry { text-align: left; flex-direction: row; flex-wrap: wrap; gap: 0.75rem; }
+    }
+
+    .tag {
+      display: inline-block;
+      padding: 0.15rem 0.45rem;
+      border-radius: 4px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      text-transform: uppercase;
+    }
+
+    .tag.approaching { background: rgba(63, 185, 80, 0.15); color: var(--green); }
+    .tag.receding { background: rgba(139, 148, 158, 0.15); color: var(--muted); }
+    .tag.passing { background: rgba(210, 153, 34, 0.15); color: var(--amber); }
+
+    .empty-state {
+      text-align: center;
+      padding: 3rem 1rem;
+      background: var(--panel);
+      border: 1px dashed var(--panel-border);
+      border-radius: 10px;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div>
+      <h1>Overhead Bay Radar</h1>
+      <div class="subtitle">Airborne-only live flight spotter &amp; route resolver</div>
+    </div>
+    <div class="badge-row">
+      <span id="modeBadge" class="pill free">Free Mode (400/day)</span>
+      <span id="creditsBadge" class="pill">Credits: --</span>
+      <button id="toggleCredsBtn" type="button">OpenSky API Key</button>
+    </div>
+  </header>
+
+  <section id="credsDrawer" class="drawer">
+    <p>
+      Optional: Enter your OpenSky OAuth2 <strong>Client ID</strong> and <strong>Client Secret</strong> for 4,000 credits/day and 5s refresh. Keys stay strictly in your browser's <code>localStorage</code>.
+    </p>
+    <div class="drawer-grid">
+      <div class="control-group">
+        <label for="clientIdInput">Client ID</label>
+        <input id="clientIdInput" type="text" placeholder="opensky-client-id" autocomplete="off" />
+      </div>
+      <div class="control-group">
+        <label for="clientSecretInput">Client Secret</label>
+        <input id="clientSecretInput" type="password" placeholder="••••••••••••••••" autocomplete="off" />
+      </div>
+      <div style="display:flex; gap:0.4rem;">
+        <button id="saveCredsBtn" class="primary" type="button">Save &amp; Use</button>
+        <button id="clearCredsBtn" class="danger" type="button">Use Free</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="controls">
+    <div class="control-group">
+      <label>Your GPS Position (Lat / Lon)</label>
+      <div class="coord-inputs">
+        <input id="latInput" type="number" step="0.0001" placeholder="Lat" />
+        <input id="lonInput" type="number" step="0.0001" placeholder="Lon" />
+        <button id="gpsBtn" type="button" title="Use Device GPS">GPS</button>
+      </div>
+    </div>
+
+    <div class="control-group">
+      <label for="radiusSelect">Spotting Radius (1-Credit Box)</label>
+      <select id="radiusSelect">
+        <option value="5">5 km (Directly Overhead)</option>
+        <option value="15">15 km (Local Bay View)</option>
+        <option value="20" selected>20 km (Recommended)</option>
+        <option value="25">25 km (Wide Horizon)</option>
+      </select>
+    </div>
+
+    <div class="control-group">
+      <label>Radar Sweep</label>
+      <div style="display:flex; gap:0.4rem;">
+        <button id="pauseBtn" type="button" style="flex:1;">Pause</button>
+        <button id="refreshNowBtn" class="primary" type="button" style="flex:1;">Scan Now</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="errorBanner" class="error-banner"></div>
+
+  <div class="status-bar">
+    <span id="statusText">Waiting for GPS coordinates...</span>
+    <span id="pollRateText">Interval: 10s</span>
+  </div>
+
+  <main id="flightList" class="flight-list">
+    <div class="empty-state">Click <strong>GPS</strong> or enter coordinates to scan the sky around you.</div>
+  </main>
+
+  <script>
+    const TOKEN_URL = "https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token";
+    const STATES_URL = "https://opensky-network.org/api/states/all";
+    const ROUTE_API_URL = "https://api.adsbdb.com/v0/callsign/";
+
+    // In-memory + sessionStorage cache for callsign -> route lookups
+    const routeCache = JSON.parse(sessionStorage.getItem("route_cache_v1") || "{}");
+    const pendingRoutes = new Set();
+
+    let state = {
+      lat: null,
+      lon: null,
+      radiusKm: 20,
+      paused: false,
+      timerId: null,
+      flights: []
+    };
+
+    // --- DOM Elements ---
+    const latInput = document.getElementById("latInput");
+    const lonInput = document.getElementById("lonInput");
+    const gpsBtn = document.getElementById("gpsBtn");
+    const radiusSelect = document.getElementById("radiusSelect");
+    const pauseBtn = document.getElementById("pauseBtn");
+    const refreshNowBtn = document.getElementById("refreshNowBtn");
+    const modeBadge = document.getElementById("modeBadge");
+    const creditsBadge = document.getElementById("creditsBadge");
+    const toggleCredsBtn = document.getElementById("toggleCredsBtn");
+    const credsDrawer = document.getElementById("credsDrawer");
+    const clientIdInput = document.getElementById("clientIdInput");
+    const clientSecretInput = document.getElementById("clientSecretInput");
+    const saveCredsBtn = document.getElementById("saveCredsBtn");
+    const clearCredsBtn = document.getElementById("clearCredsBtn");
+    const errorBanner = document.getElementById("errorBanner");
+    const statusText = document.getElementById("statusText");
+    const pollRateText = document.getElementById("pollRateText");
+    const flightList = document.getElementById("flightList");
+
+    // --- Auth & Credentials Management ---
+    function isAuthenticatedMode() {
+      return Boolean(
+        localStorage.getItem("opensky_client_id") &&
+        localStorage.getItem("opensky_client_secret")
+      );
+    }
+
+    function updateAuthUI() {
+      const authed = isAuthenticatedMode();
+      modeBadge.textContent = authed ? "Auth Mode (4,000/day)" : "Free Mode (400/day)";
+      modeBadge.className = `pill ${authed ? "auth" : "free"}`;
+      pollRateText.textContent = `Interval: ${authed ? "5s" : "10s"}`;
+      clientIdInput.value = localStorage.getItem("opensky_client_id") || "";
+      clientSecretInput.value = localStorage.getItem("opensky_client_secret") || "";
+    }
+
+    async function getAccessToken() {
+      const cached = JSON.parse(localStorage.getItem("opensky_token_cache") || "null");
+      if (cached && Date.now() < cached.expiresAt - 60000) {
+        return cached.accessToken;
+      }
+
+      const body = new URLSearchParams({
+        grant_type: "client_credentials",
+        client_id: localStorage.getItem("opensky_client_id"),
+        client_secret: localStorage.getItem("opensky_client_secret")
+      });
+
+      const res = await fetch(TOKEN_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body
+      });
+
+      if (!res.ok) {
+        throw new Error("OpenSky OAuth2 login failed. Check your Client ID and Secret.");
+      }
+
+      const data = await res.json();
+      const tokenCache = {
+        accessToken: data.access_token,
+        expiresAt: Date.now() + data.expires_in * 1000
+      };
+      localStorage.setItem("opensky_token_cache", JSON.stringify(tokenCache));
+      return tokenCache.accessToken;
+    }
+
+    // --- Geo & Vector Math ---
+    function getBoundingBox(lat, lon, radiusKm) {
+      const KM_PER_DEG = 111.32;
+      const latDelta = radiusKm / KM_PER_DEG;
+      const lonDelta = radiusKm / (KM_PER_DEG * Math.cos((lat * Math.PI) / 180));
+      return {
+        lamin: (lat - latDelta).toFixed(5),
+        lamax: (lat + latDelta).toFixed(5),
+        lomin: (lon - lonDelta).toFixed(5),
+        lomax: (lon + lonDelta).toFixed(5)
+      };
+    }
+
+    function haversineKm(lat1, lon1, lat2, lon2) {
+      const R = 6371;
+      const toRad = (d) => (d * Math.PI) / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lon2 - lon1);
+      const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function bearingDeg(lat1, lon1, lat2, lon2) {
+      const toRad = (d) => (d * Math.PI) / 180;
+      const toDeg = (r) => (r * 180) / Math.PI;
+      const dLon = toRad(lon2 - lon1);
+      const y = Math.sin(dLon) * Math.cos(toRad(lat2));
+      const x =
+        Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
+        Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(dLon);
+      return (toDeg(Math.atan2(y, x)) + 360) % 360;
+    }
+
+    function degToCompass(deg) {
+      if (deg === null || deg === undefined || Number.isNaN(deg)) return "?";
+      const dirs = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+      return dirs[Math.round((deg % 360) / 45) % 8];
+    }
+
+    function classifyRelativeMotion(bearingFromUserToPlane, planeHeading) {
+      if (planeHeading === null || planeHeading === undefined) return "passing";
+      // Bearing from plane back toward user is (bearingFromUserToPlane + 180) % 360
+      const bearingToUser = (bearingFromUserToPlane + 180) % 360;
+      let diff = Math.abs(planeHeading - bearingToUser);
+      if (diff > 180) diff = 360 - diff;
+
+      if (diff <= 55) return "approaching";
+      if (diff >= 125) return "receding";
+      return "passing";
+    }
+
+    function isTrulyAirborne(s) {
+      const onGround = s[8];
+      const baroAltM = s[7];
+      const speedMs = s[9];
+      if (onGround !== false) return false;
+      if (s[5] === null || s[6] === null) return false;
+      if (baroAltM !== null && baroAltM < 30 && speedMs !== null && speedMs < 30) {
+        return false;
+      }
+      return true;
+    }
+
+    // --- Callsign Route Lookup (Cached) ---
+    async function resolveFlightRoute(callsign) {
+      if (!callsign || callsign.length < 4) return;
+      if (routeCache[callsign] || pendingRoutes.has(callsign)) return;
+
+      pendingRoutes.add(callsign);
+      try {
+        const res = await fetch(`${ROUTE_API_URL}${encodeURIComponent(callsign)}`);
+        if (!res.ok) {
+          routeCache[callsign] = { unknown: true };
+        } else {
+          const json = await res.json();
+          const fr = json?.response?.flightroute;
+          if (fr && fr.origin && fr.destination) {
+            routeCache[callsign] = {
+              airline: fr.airline?.name || "",
+              originCity: fr.origin.municipality || fr.origin.name,
+              originCode: fr.origin.iata_code || fr.origin.icao_code,
+              destCity: fr.destination.municipality || fr.destination.name,
+              destCode: fr.destination.iata_code || fr.destination.icao_code
+            };
+          } else {
+            routeCache[callsign] = { unknown: true };
+          }
+        }
+        sessionStorage.setItem("route_cache_v1", JSON.stringify(routeCache));
+        renderFlights();
+      } catch {
+        // Silently ignore route lookup network errors so telemetry still displays
+      } finally {
+        pendingRoutes.delete(callsign);
+      }
+    }
+
+    // --- Core Radar Sweep ---
+    async function scanSky() {
+      if (state.lat === null || state.lon === null) return;
+      if (document.hidden && state.timerId) return; // Save credits when tab is hidden
+
+      showError("");
+      // Always fetch a 25 km box (still well under 1 credit) so local radius toggles are free
+      const box = getBoundingBox(state.lat, state.lon, 25);
+      const url = `${STATES_URL}?lamin=${box.lamin}&lomin=${box.lomin}&lamax=${box.lamax}&lomax=${box.lomax}`;
+
+      try {
+        const headers = {};
+        if (isAuthenticatedMode()) {
+          const token = await getAccessToken();
+          headers["Authorization"] = `Bearer ${token}`;
+        }
+
+        const res = await fetch(url, { headers });
+        const remaining = res.headers.get("X-Rate-Limit-Remaining");
+        if (remaining !== null) {
+          creditsBadge.textContent = `Credits: ${remaining}`;
+        }
+
+        if (res.status === 429) {
+          const retry = res.headers.get("X-Rate-Limit-Retry-After-Seconds") || "a while";
+          throw new Error(`OpenSky rate limit reached. Retry in ${retry}s or add API credentials.`);
+        }
+        if (!res.ok) {
+          throw new Error(`OpenSky API returned HTTP ${res.status}`);
+        }
+
+        const data = await res.json();
+        const rawStates = data.states || [];
+
+        state.flights = rawStates
+          .filter(isTrulyAirborne)
+          .map((s) => {
+            const callsign = (s[1] || "").trim();
+            const lon = s[5];
+            const lat = s[6];
+            const altM = s[7] !== null ? s[7] : s[13];
+            const speedMs = s[9];
+            const heading = s[10];
+            const vRate = s[11];
+            const distKm = haversineKm(state.lat, state.lon, lat, lon);
+            const bearing = bearingDeg(state.lat, state.lon, lat, lon);
+
+            if (callsign) resolveFlightRoute(callsign);
+
+            return {
+              icao24: s[0],
+              callsign: callsign || s[0].toUpperCase(),
+              distKm,
+              bearing,
+              skyDir: degToCompass(bearing),
+              heading,
+              headingDir: degToCompass(heading),
+              motion: classifyRelativeMotion(bearing, heading),
+              altFt: altM !== null ? Math.round(altM * 3.28084) : null,
+              speedKts: speedMs !== null ? Math.round(speedMs * 1.94384) : null,
+              vRateFpm: vRate !== null ? Math.round(vRate * 196.85) : 0
+            };
+          })
+          .sort((a, b) => a.distKm - b.distKm);
+
+        const now = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        statusText.textContent = `Last scan ${now} · ${state.flights.length} airborne in 25 km`;
+        renderFlights();
+      } catch (err) {
+        showError(err.message);
+      }
+    }
+
+    function renderFlights() {
+      const visible = state.flights.filter((f) => f.distKm <= state.radiusKm);
+
+      if (visible.length === 0) {
+        flightList.innerHTML = `<div class="empty-state">No airborne aircraft within <strong>${state.radiusKm} km</strong> right now.</div>`;
+        return;
+      }
+
+      flightList.innerHTML = visible
+        .map((f) => {
+          const info = routeCache[f.callsign];
+          const routeHTML =
+            info && !info.unknown
+              ? `${escapeHtml(info.originCity)} (${escapeHtml(info.originCode)}) <span class="arrow">&rarr;</span> ${escapeHtml(info.destCity)} (${escapeHtml(info.destCode)})`
+              : `<span style="color:var(--muted); font-weight:400;">Route unavailable (${escapeHtml(f.callsign)})</span>`;
+
+          const airlineHTML = info && info.airline ? `<span class="airline">${escapeHtml(info.airline)}</span>` : "";
+
+          let vTrend = "Level";
+          if (f.vRateFpm > 250) vTrend = `Climbing +${f.vRateFpm.toLocaleString()} fpm`;
+          else if (f.vRateFpm < -250) vTrend = `Descending ${f.vRateFpm.toLocaleString()} fpm`;
+
+          return `
+            <article class="card">
+              <div>
+                <div class="callsign-row">
+                  <span class="callsign">${escapeHtml(f.callsign)}</span>
+                  ${airlineHTML}
+                  <span class="tag ${f.motion}">${f.motion}</span>
+                </div>
+                <div class="route">${routeHTML}</div>
+                <div class="sky-cue">
+                  Look <strong>${f.skyDir}</strong> (${f.distKm.toFixed(1)} km away) &middot; Flying <strong>${f.headingDir}</strong> (${f.heading !== null ? Math.round(f.heading) + "&deg;" : "--"})
+                </div>
+              </div>
+              <div class="telemetry">
+                <div>${f.altFt !== null ? f.altFt.toLocaleString() + " ft" : "Alt --"}</div>
+                <div>${f.speedKts !== null ? f.speedKts + " kts" : "Spd --"}</div>
+                <div>${vTrend}</div>
+              </div>
+            </article>
+          `;
+        })
+        .join("");
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, (m) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[m]));
+    }
+
+    function showError(msg) {
+      if (!msg) {
+        errorBanner.style.display = "none";
+        return;
+      }
+      errorBanner.textContent = msg;
+      errorBanner.style.display = "block";
+    }
+
+    function restartPolling() {
+      if (state.timerId) clearInterval(state.timerId);
+      if (state.paused || state.lat === null || state.lon === null) return;
+      const intervalMs = isAuthenticatedMode() ? 5000 : 10000;
+      state.timerId = setInterval(scanSky, intervalMs);
+    }
+
+    function setCoords(lat, lon) {
+      state.lat = Number(lat);
+      state.lon = Number(lon);
+      latInput.value = state.lat.toFixed(5);
+      lonInput.value = state.lon.toFixed(5);
+      scanSky();
+      restartPolling();
+    }
+
+    function requestGPS() {
+      if (!navigator.geolocation) {
+        showError("Geolocation is not supported by your browser. Enter Lat/Lon manually.");
+        return;
+      }
+      statusText.textContent = "Acquiring GPS lock...";
+      navigator.geolocation.getCurrentPosition(
+        (pos) => setCoords(pos.coords.latitude, pos.coords.longitude),
+        (err) => showError(`GPS error (${err.message}). Enter coordinates manually above.`),
+        { enableHighAccuracy: true, timeout: 10000 }
+      );
+    }
+
+    // --- Event Listeners ---
+    gpsBtn.addEventListener("click", requestGPS);
+
+    [latInput, lonInput].forEach((input) => {
+      input.addEventListener("change", () => {
+        if (latInput.value && lonInput.value) {
+          setCoords(latInput.value, lonInput.value);
+        }
+      });
+    });
+
+    radiusSelect.addEventListener("change", () => {
+      state.radiusKm = Number(radiusSelect.value);
+      renderFlights();
+    });
+
+    pauseBtn.addEventListener("click", () => {
+      state.paused = !state.paused;
+      pauseBtn.textContent = state.paused ? "Resume" : "Pause";
+      if (state.paused) {
+        clearInterval(state.timerId);
+        statusText.textContent = "Radar paused.";
+      } else {
+        scanSky();
+        restartPolling();
+      }
+    });
+
+    refreshNowBtn.addEventListener("click", scanSky);
+
+    toggleCredsBtn.addEventListener("click", () => {
+      credsDrawer.classList.toggle("open");
+    });
+
+    saveCredsBtn.addEventListener("click", () => {
+      const id = clientIdInput.value.trim();
+      const secret = clientSecretInput.value.trim();
+      if (!id || !secret) {
+        showError("Please enter both Client ID and Client Secret.");
+        return;
+      }
+      localStorage.setItem("opensky_client_id", id);
+      localStorage.setItem("opensky_client_secret", secret);
+      localStorage.removeItem("opensky_token_cache");
+      updateAuthUI();
+      credsDrawer.classList.remove("open");
+      scanSky();
+      restartPolling();
+    });
+
+    clearCredsBtn.addEventListener("click", () => {
+      localStorage.removeItem("opensky_client_id");
+      localStorage.removeItem("opensky_client_secret");
+      localStorage.removeItem("opensky_token_cache");
+      updateAuthUI();
+      credsDrawer.classList.remove("open");
+      scanSky();
+      restartPolling();
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && !state.paused && state.lat !== null) {
+        scanSky();
+      }
+    });
+
+    // Boot
+    updateAuthUI();
+    requestGPS();
+  </script>
+</body>
+</html>
