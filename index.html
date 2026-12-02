@@ -352,8 +352,12 @@
   </main>
 
   <script>
-    const TOKEN_URL = "https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token";
-    const STATES_URL = "https://opensky-network.org/api/states/all";
+    const WORKER_URL = "https://opensky-relay.aarnavbb69.workers.dev";
+    const RAW_TOKEN_URL = "https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token";
+    const RAW_STATES_URL = "https://opensky-network.org/api/states/all";
+
+    const TOKEN_URL = `${WORKER_URL}/?target=${encodeURIComponent(RAW_TOKEN_URL)}`;
+    const STATES_URL = RAW_STATES_URL;
     const ROUTE_API_URL = "https://api.adsbdb.com/v0/callsign/";
 
     // In-memory + sessionStorage cache for callsign -> route lookups
@@ -544,7 +548,8 @@
       showError("");
       // Always fetch a 25 km box (still well under 1 credit) so local radius toggles are free
       const box = getBoundingBox(state.lat, state.lon, 25);
-      const url = `${STATES_URL}?lamin=${box.lamin}&lomin=${box.lomin}&lamax=${box.lamax}&lomax=${box.lomax}`;
+      const rawUrl = `${STATES_URL}?lamin=${box.lamin}&lomin=${box.lomin}&lamax=${box.lamax}&lomax=${box.lomax}`;
+      const url = `${WORKER_URL}/?target=${encodeURIComponent(rawUrl)}`;
 
       try {
         const headers = {};
