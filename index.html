@@ -66,18 +66,15 @@
       padding: 0.25rem 0.6rem;
       border-radius: 999px;
       background: var(--panel);
-      border: 1px solid var(--panel-border);
-      color: var(--text);
+      border: 1px solid var(--accent);
+      color: var(--accent);
     }
-
-    .pill.auth { border-color: var(--green); color: var(--green); }
-    .pill.free { border-color: var(--accent); color: var(--accent); }
 
     button {
       background: var(--panel);
       color: var(--text);
       border: 1px solid var(--panel-border);
-      padding: 0.4rem 0.75rem;
+      padding: 0.45rem 0.75rem;
       border-radius: 6px;
       font-size: 0.82rem;
       cursor: pointer;
@@ -91,7 +88,6 @@
       border-color: var(--accent);
       font-weight: 600;
     }
-    button.danger { border-color: var(--red); color: var(--red); }
 
     .controls {
       display: grid;
@@ -131,34 +127,6 @@
     .coord-inputs {
       display: flex;
       gap: 0.4rem;
-    }
-
-    .drawer {
-      display: none;
-      background: var(--panel);
-      border: 1px solid var(--panel-border);
-      border-radius: 10px;
-      padding: 1rem;
-      margin-bottom: 1.25rem;
-    }
-
-    .drawer.open { display: block; }
-
-    .drawer p {
-      font-size: 0.82rem;
-      color: var(--muted);
-      margin-bottom: 0.75rem;
-    }
-
-    .drawer-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr auto;
-      gap: 0.5rem;
-      align-items: end;
-    }
-
-    @media (max-width: 640px) {
-      .drawer-grid { grid-template-columns: 1fr; }
     }
 
     .status-bar {
@@ -282,41 +250,19 @@
   <header>
     <div>
       <h1>Overhead Bay Radar</h1>
-      <div class="subtitle">Airborne-only live flight spotter &amp; route resolver</div>
+      <div class="subtitle">Direct client-side flight spotter &amp; route resolver</div>
     </div>
     <div class="badge-row">
-      <span id="modeBadge" class="pill free">Free Mode (400/day)</span>
-      <span id="creditsBadge" class="pill">Credits: --</span>
-      <button id="toggleCredsBtn" type="button">OpenSky API Key</button>
+      <span id="creditsBadge" class="pill">Visitor Quota: 400/day</span>
     </div>
   </header>
-
-  <section id="credsDrawer" class="drawer">
-    <p>
-      Optional: Enter your OpenSky OAuth2 <strong>Client ID</strong> and <strong>Client Secret</strong> for 4,000 credits/day and 5s refresh. Keys stay strictly in your browser's <code>localStorage</code>.
-    </p>
-    <div class="drawer-grid">
-      <div class="control-group">
-        <label for="clientIdInput">Client ID</label>
-        <input id="clientIdInput" type="text" placeholder="opensky-client-id" autocomplete="off" />
-      </div>
-      <div class="control-group">
-        <label for="clientSecretInput">Client Secret</label>
-        <input id="clientSecretInput" type="password" placeholder="••••••••••••••••" autocomplete="off" />
-      </div>
-      <div style="display:flex; gap:0.4rem;">
-        <button id="saveCredsBtn" class="primary" type="button">Save &amp; Use</button>
-        <button id="clearCredsBtn" class="danger" type="button">Use Free</button>
-      </div>
-    </div>
-  </section>
 
   <section class="controls">
     <div class="control-group">
       <label>Your GPS Position (Lat / Lon)</label>
       <div class="coord-inputs">
-        <input id="latInput" type="number" step="0.0001" placeholder="Lat" />
-        <input id="lonInput" type="number" step="0.0001" placeholder="Lon" />
+        <input id="latInput" type="number" step="0.0001" placeholder="42.3188" />
+        <input id="lonInput" type="number" step="0.0001" placeholder="-71.0365" />
         <button id="gpsBtn" type="button" title="Use Device GPS">GPS</button>
       </div>
     </div>
@@ -343,8 +289,8 @@
   <div id="errorBanner" class="error-banner"></div>
 
   <div class="status-bar">
-    <span id="statusText">Waiting for GPS coordinates...</span>
-    <span id="pollRateText">Interval: 10s</span>
+    <span id="statusText">Acquiring GPS coordinates...</span>
+    <span>Direct GET &middot; 10s interval</span>
   </div>
 
   <main id="flightList" class="flight-list">
@@ -352,19 +298,13 @@
   </main>
 
   <script>
-    const WORKER_URL = "https://opensky-relay.aarnavbb69.workers.dev";
-    const RAW_TOKEN_URL = "https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token";
-    const RAW_STATES_URL = "https://opensky-network.org/api/states/all";
-
-    const TOKEN_URL = `${WORKER_URL}/?target=${encodeURIComponent(RAW_TOKEN_URL)}`;
-    const STATES_URL = RAW_STATES_URL;
+    const STATES_URL = "https://opensky-network.org/api/states/all";
     const ROUTE_API_URL = "https://api.adsbdb.com/v0/callsign/";
 
-    // In-memory + sessionStorage cache for callsign -> route lookups
     const routeCache = JSON.parse(sessionStorage.getItem("route_cache_v1") || "{}");
     const pendingRoutes = new Set();
 
-    let state = {
+    const state = {
       lat: null,
       lon: null,
       radiusKm: 20,
@@ -373,84 +313,38 @@
       flights: []
     };
 
-    // --- DOM Elements ---
     const latInput = document.getElementById("latInput");
     const lonInput = document.getElementById("lonInput");
     const gpsBtn = document.getElementById("gpsBtn");
     const radiusSelect = document.getElementById("radiusSelect");
     const pauseBtn = document.getElementById("pauseBtn");
     const refreshNowBtn = document.getElementById("refreshNowBtn");
-    const modeBadge = document.getElementById("modeBadge");
     const creditsBadge = document.getElementById("creditsBadge");
-    const toggleCredsBtn = document.getElementById("toggleCredsBtn");
-    const credsDrawer = document.getElementById("credsDrawer");
-    const clientIdInput = document.getElementById("clientIdInput");
-    const clientSecretInput = document.getElementById("clientSecretInput");
-    const saveCredsBtn = document.getElementById("saveCredsBtn");
-    const clearCredsBtn = document.getElementById("clearCredsBtn");
     const errorBanner = document.getElementById("errorBanner");
     const statusText = document.getElementById("statusText");
-    const pollRateText = document.getElementById("pollRateText");
     const flightList = document.getElementById("flightList");
 
-    // --- Auth & Credentials Management ---
-    function isAuthenticatedMode() {
-      return Boolean(
-        localStorage.getItem("opensky_client_id") &&
-        localStorage.getItem("opensky_client_secret")
-      );
-    }
-
-    function updateAuthUI() {
-      const authed = isAuthenticatedMode();
-      modeBadge.textContent = authed ? "Auth Mode (4,000/day)" : "Free Mode (400/day)";
-      modeBadge.className = `pill ${authed ? "auth" : "free"}`;
-      pollRateText.textContent = `Interval: ${authed ? "5s" : "10s"}`;
-      clientIdInput.value = localStorage.getItem("opensky_client_id") || "";
-      clientSecretInput.value = localStorage.getItem("opensky_client_secret") || "";
-    }
-
-    async function getAccessToken() {
-      const cached = JSON.parse(localStorage.getItem("opensky_token_cache") || "null");
-      if (cached && Date.now() < cached.expiresAt - 60000) {
-        return cached.accessToken;
-      }
-
-      const body = new URLSearchParams({
-        grant_type: "client_credentials",
-        client_id: localStorage.getItem("opensky_client_id"),
-        client_secret: localStorage.getItem("opensky_client_secret")
-      });
-
-      const res = await fetch(TOKEN_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body
-      });
-
-      if (!res.ok) {
-        throw new Error("OpenSky OAuth2 login failed. Check your Client ID and Secret.");
-      }
-
-      const data = await res.json();
-      const tokenCache = {
-        accessToken: data.access_token,
-        expiresAt: Date.now() + data.expires_in * 1000
-      };
-      localStorage.setItem("opensky_token_cache", JSON.stringify(tokenCache));
-      return tokenCache.accessToken;
-    }
-
-    // --- Geo & Vector Math ---
+    // --- Safe Bounding Box Math (Prevents 400 Bad Request) ---
     function getBoundingBox(lat, lon, radiusKm) {
+      const numLat = Number(lat);
+      const numLon = Number(lon);
+      if (!Number.isFinite(numLat) || !Number.isFinite(numLon)) return null;
+
       const KM_PER_DEG = 111.32;
       const latDelta = radiusKm / KM_PER_DEG;
-      const lonDelta = radiusKm / (KM_PER_DEG * Math.cos((lat * Math.PI) / 180));
+      const cosLat = Math.max(0.01, Math.cos((numLat * Math.PI) / 180));
+      const lonDelta = radiusKm / (KM_PER_DEG * cosLat);
+
+      const lamin = Math.max(-90, numLat - latDelta);
+      const lamax = Math.min(90, numLat + latDelta);
+      const lomin = Math.max(-180, numLon - lonDelta);
+      const lomax = Math.min(180, numLon + lonDelta);
+
       return {
-        lamin: (lat - latDelta).toFixed(5),
-        lamax: (lat + latDelta).toFixed(5),
-        lomin: (lon - lonDelta).toFixed(5),
-        lomax: (lon + lonDelta).toFixed(5)
+        lamin: lamin.toFixed(4),
+        lamax: lamax.toFixed(4),
+        lomin: lomin.toFixed(4),
+        lomax: lomax.toFixed(4)
       };
     }
 
@@ -484,7 +378,6 @@
 
     function classifyRelativeMotion(bearingFromUserToPlane, planeHeading) {
       if (planeHeading === null || planeHeading === undefined) return "passing";
-      // Bearing from plane back toward user is (bearingFromUserToPlane + 180) % 360
       const bearingToUser = (bearingFromUserToPlane + 180) % 360;
       let diff = Math.abs(planeHeading - bearingToUser);
       if (diff > 180) diff = 360 - diff;
@@ -506,7 +399,7 @@
       return true;
     }
 
-    // --- Callsign Route Lookup (Cached) ---
+    // --- Cached Callsign Route Lookup ---
     async function resolveFlightRoute(callsign) {
       if (!callsign || callsign.length < 4) return;
       if (routeCache[callsign] || pendingRoutes.has(callsign)) return;
@@ -534,39 +427,37 @@
         sessionStorage.setItem("route_cache_v1", JSON.stringify(routeCache));
         renderFlights();
       } catch {
-        // Silently ignore route lookup network errors so telemetry still displays
+        // Ignore route lookup failures so live position data still renders
       } finally {
         pendingRoutes.delete(callsign);
       }
     }
 
-    // --- Core Radar Sweep ---
+    // --- Direct Browser Radar Sweep (No Proxy, No Custom Headers) ---
     async function scanSky() {
       if (state.lat === null || state.lon === null) return;
-      if (document.hidden && state.timerId) return; // Save credits when tab is hidden
+      if (document.hidden && state.timerId) return;
+
+      const box = getBoundingBox(state.lat, state.lon, 25);
+      if (!box) {
+        showError("Invalid latitude or longitude coordinates.");
+        return;
+      }
 
       showError("");
-      // Always fetch a 25 km box (still well under 1 credit) so local radius toggles are free
-      const box = getBoundingBox(state.lat, state.lon, 25);
-      const rawUrl = `${STATES_URL}?lamin=${box.lamin}&lomin=${box.lomin}&lamax=${box.lamax}&lomax=${box.lomax}`;
-      const url = `${WORKER_URL}/?target=${encodeURIComponent(rawUrl)}`;
+      const url = `${STATES_URL}?lamin=${box.lamin}&lomin=${box.lomin}&lamax=${box.lamax}&lomax=${box.lomax}`;
 
       try {
-        const headers = {};
-        if (isAuthenticatedMode()) {
-          const token = await getAccessToken();
-          headers["Authorization"] = `Bearer ${token}`;
-        }
-
-        const res = await fetch(url, { headers });
+        // Simple GET with no custom headers avoids CORS preflight
+        const res = await fetch(url);
         const remaining = res.headers.get("X-Rate-Limit-Remaining");
         if (remaining !== null) {
-          creditsBadge.textContent = `Credits: ${remaining}`;
+          creditsBadge.textContent = `Credits Left: ${remaining}`;
         }
 
         if (res.status === 429) {
           const retry = res.headers.get("X-Rate-Limit-Retry-After-Seconds") || "a while";
-          throw new Error(`OpenSky rate limit reached. Retry in ${retry}s or add API credentials.`);
+          throw new Error(`Daily IP credit limit reached (429). Retry in ${retry}s.`);
         }
         if (!res.ok) {
           throw new Error(`OpenSky API returned HTTP ${res.status}`);
@@ -610,7 +501,7 @@
         statusText.textContent = `Last scan ${now} · ${state.flights.length} airborne in 25 km`;
         renderFlights();
       } catch (err) {
-        showError(err.message);
+        showError(`${err.message} (Ensure browser tracking protection isn't blocking opensky-network.org.)`);
       }
     }
 
@@ -678,15 +569,18 @@
     function restartPolling() {
       if (state.timerId) clearInterval(state.timerId);
       if (state.paused || state.lat === null || state.lon === null) return;
-      const intervalMs = isAuthenticatedMode() ? 5000 : 10000;
-      state.timerId = setInterval(scanSky, intervalMs);
+      state.timerId = setInterval(scanSky, 10000);
     }
 
     function setCoords(lat, lon) {
-      state.lat = Number(lat);
-      state.lon = Number(lon);
-      latInput.value = state.lat.toFixed(5);
-      lonInput.value = state.lon.toFixed(5);
+      const numLat = Number(lat);
+      const numLon = Number(lon);
+      if (!Number.isFinite(numLat) || !Number.isFinite(numLon)) return;
+
+      state.lat = numLat;
+      state.lon = numLon;
+      latInput.value = numLat.toFixed(4);
+      lonInput.value = numLon.toFixed(4);
       scanSky();
       restartPolling();
     }
@@ -704,12 +598,11 @@
       );
     }
 
-    // --- Event Listeners ---
     gpsBtn.addEventListener("click", requestGPS);
 
     [latInput, lonInput].forEach((input) => {
       input.addEventListener("change", () => {
-        if (latInput.value && lonInput.value) {
+        if (latInput.value !== "" && lonInput.value !== "") {
           setCoords(latInput.value, lonInput.value);
         }
       });
@@ -734,44 +627,12 @@
 
     refreshNowBtn.addEventListener("click", scanSky);
 
-    toggleCredsBtn.addEventListener("click", () => {
-      credsDrawer.classList.toggle("open");
-    });
-
-    saveCredsBtn.addEventListener("click", () => {
-      const id = clientIdInput.value.trim();
-      const secret = clientSecretInput.value.trim();
-      if (!id || !secret) {
-        showError("Please enter both Client ID and Client Secret.");
-        return;
-      }
-      localStorage.setItem("opensky_client_id", id);
-      localStorage.setItem("opensky_client_secret", secret);
-      localStorage.removeItem("opensky_token_cache");
-      updateAuthUI();
-      credsDrawer.classList.remove("open");
-      scanSky();
-      restartPolling();
-    });
-
-    clearCredsBtn.addEventListener("click", () => {
-      localStorage.removeItem("opensky_client_id");
-      localStorage.removeItem("opensky_client_secret");
-      localStorage.removeItem("opensky_token_cache");
-      updateAuthUI();
-      credsDrawer.classList.remove("open");
-      scanSky();
-      restartPolling();
-    });
-
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden && !state.paused && state.lat !== null) {
         scanSky();
       }
     });
 
-    // Boot
-    updateAuthUI();
     requestGPS();
   </script>
 </body>
