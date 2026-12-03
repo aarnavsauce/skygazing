@@ -613,42 +613,69 @@
       return true;
     }
 
-    async function resolveFlightRoute(callsign) {
+    const routeQueue = [];
+    let processingQueue = false;
+
+    function resolveFlightRoute(callsign) {
       if (!callsign || callsign.length < 4) return;
       if (routeCache[callsign] || pendingRoutes.has(callsign)) return;
 
       pendingRoutes.add(callsign);
-      try {
-        const res = await fetch(`${ROUTE_API_URL}${encodeURIComponent(callsign)}`);
-        if (!res.ok) {
-          routeCache[callsign] = { unknown: true };
-        } else {
-          const json = await res.json();
-          const fr = json?.response?.flightroute;
-          if (fr && fr.origin && fr.destination) {
-            routeCache[callsign] = {
-              airline: fr.airline?.name || "",
-              originCity: fr.origin.municipality || fr.origin.name,
-              originCode: fr.origin.iata_code || fr.origin.icao_code,
-              destCity: fr.destination.municipality || fr.destination.name,
-              destCode: fr.destination.iata_code || fr.destination.icao_code
-            };
-          } else {
-            routeCache[callsign] = { unknown: true };
+      routeQueue.push(callsign);
+      processRouteQueue();
+    }
+
+    async function processRouteQueue() {
+      if (processingQueue || routeQueue.length === 0) return;
+      processingQueue = true;
+
+      while (routeQueue.length > 0) {
+        const callsign = routeQueue.shift();
+        try {
+          const res = await fetch(`${ROUTE_API_URL}${encodeURIComponent(callsign)}`);
+          if (res.status === 429) {
+            routeQueue.unshift(callsign);
+            await new Promise((r) => setTimeout(r, 5000));
+            continue;
           }
+          if (!res.ok) {
+            routeCache[callsign] = { unknown: true };
+          } else {
+            const json = await res.json();
+            const fr = json?.response?.flightroute;
+            if (fr && fr.origin && fr.destination) {
+              routeCache[callsign] = {
+                airline: fr.airline?.name || "",
+                originCity: fr.origin.municipality || fr.origin.name,
+                originCode: fr.origin.iata_code || fr.origin.icao_code,
+                destCity: fr.destination.municipality || fr.destination.name,
+                destCode: fr.destination.iata_code || fr.destination.icao_code
+              };
+            } else {
+              routeCache[callsign] = { unknown: true };
+            }
+          }
+          sessionStorage.setItem("route_cache_v1", JSON.stringify(routeCache));
+          renderFlights();
+        } catch {
+          // Ignore transient network errors so live telemetry stays visible
+        } finally {
+          pendingRoutes.delete(callsign);
         }
-        sessionStorage.setItem("route_cache_v1", JSON.stringify(routeCache));
-        renderFlights();
-      } catch {
-        // Ignore route lookup failures so live telemetry still displays
-      } finally {
-        pendingRoutes.delete(callsign);
+
+        await new Promise((r) => setTimeout(r, 350));
       }
+
+      processingQueue = false;
     }
 
     async function fetchAdsbData(lat, lon) {
       const url = `${WORKER_URL}?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&dist=15`;
       const res = await fetch(url);
+      if (res.status === 429) {
+        const waitSec = res.headers.get("Retry-After") || "30";
+        throw new Error(`Rate limited (429) — cooling down for ${waitSec}s`);
+      }
       if (!res.ok) throw new Error(`Relay HTTP ${res.status}`);
       return res.json();
     }
@@ -775,8 +802,9 @@
     function restartPolling() {
       if (state.timerId) clearInterval(state.timerId);
       if (state.paused || state.lat === null || state.lon === null) return;
-      state.timerId = setInterval(scanSky, 8000);
+      state.timerId = setInterval(scanSky, 15000);
     }
+//upped the scanner timer from 8000 to 15000 ms
 
     function setCoords(lat, lon) {
       const numLat = Number(lat);
