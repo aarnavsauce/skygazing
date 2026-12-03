@@ -13,6 +13,7 @@
       --muted: #8b949e;
       --accent: #58a6ff;
       --green: #3fb950;
+      --phosphor: #39ff14;
       --amber: #d29922;
       --red: #f85149;
       --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -122,6 +123,38 @@
       gap: 0.4rem;
     }
 
+    .ppi-wrapper {
+      background: #060a08;
+      border: 1px solid #1b3322;
+      border-radius: 12px;
+      padding: 1rem;
+      margin-bottom: 1.25rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      box-shadow: inset 0 0 32px rgba(57, 255, 20, 0.06);
+    }
+
+    #ppiCanvas {
+      width: 100%;
+      max-width: 440px;
+      aspect-ratio: 1 / 1;
+      display: block;
+      cursor: crosshair;
+      touch-action: manipulation;
+    }
+
+    .ppi-legend {
+      margin-top: 0.6rem;
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      color: #5c9e6c;
+      display: flex;
+      gap: 1rem;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
     .status-bar {
       display: flex;
       justify-content: space-between;
@@ -160,6 +193,12 @@
       grid-template-columns: 1fr auto;
       gap: 0.75rem;
       align-items: center;
+      transition: border-color 0.2s, background 0.2s;
+    }
+
+    .card.selected {
+      border-color: var(--phosphor);
+      background: #142219;
     }
 
     @media (max-width: 600px) {
@@ -243,9 +282,9 @@
   <header>
     <div>
       <h1>Overhead Bay Radar</h1>
-      <div class="subtitle">Direct client-side flight spotter &amp; route resolver</div>
+      <div class="subtitle">PPI Scope &amp; Live Route Spotter</div>
     </div>
-    <span class="pill">Live ADS-B &middot; Edge CORS Relay</span>
+    <span class="pill">Live ADS-B &middot; PPI Active</span>
   </header>
 
   <section class="controls">
@@ -259,7 +298,7 @@
     </div>
 
     <div class="control-group">
-      <label for="radiusSelect">Spotting Radius</label>
+      <label for="radiusSelect">Scope Range</label>
       <select id="radiusSelect">
         <option value="5">5 km (Directly Overhead)</option>
         <option value="15">15 km (Local Bay View)</option>
@@ -274,6 +313,15 @@
         <button id="pauseBtn" type="button" style="flex:1;">Pause</button>
         <button id="refreshNowBtn" class="primary" type="button" style="flex:1;">Scan Now</button>
       </div>
+    </div>
+  </section>
+
+  <section class="ppi-wrapper">
+    <canvas id="ppiCanvas" width="880" height="880"></canvas>
+    <div class="ppi-legend">
+      <span>&#9679; Center: Your GPS</span>
+      <span>&#8594; Vector: Heading</span>
+      <span>Tap a blip to highlight route</span>
     </div>
   </section>
 
@@ -302,7 +350,11 @@
       radiusKm: 20,
       paused: false,
       timerId: null,
-      flights: []
+      flights: [],
+      selectedHex: null,
+      blipHitboxes: [],
+      sweepAngleDeg: 0,
+      lastFrameTime: performance.now()
     };
 
     const latInput = document.getElementById("latInput");
@@ -314,7 +366,203 @@
     const errorBanner = document.getElementById("errorBanner");
     const statusText = document.getElementById("statusText");
     const flightList = document.getElementById("flightList");
+    const ppiCanvas = document.getElementById("ppiCanvas");
+    const ctx = ppiCanvas.getContext("2d");
 
+    // --- Plan Position Indicator (PPI) Renderer ---
+    function drawPPI(now) {
+      const dt = (now - state.lastFrameTime) / 1000;
+      state.lastFrameTime = now;
+
+      if (!state.paused) {
+        // 1 full sweep every 8 seconds (45 deg/sec) matching the poll cadence
+        state.sweepAngleDeg = (state.sweepAngleDeg + dt * 45) % 360;
+      }
+
+      const w = ppiCanvas.width;
+      const h = ppiCanvas.height;
+      const cx = w / 2;
+      const cy = h / 2;
+      const maxR = w * 0.43;
+
+      // Phosphor CRT dark backdrop
+      ctx.fillStyle = "#050907";
+      ctx.fillRect(0, 0, w, h);
+
+      // Subtle radial glow
+      const bgGrad = ctx.createRadialGradient(cx, cy, 10, cx, cy, maxR);
+      bgGrad.addColorStop(0, "rgba(57, 255, 20, 0.08)");
+      bgGrad.addColorStop(1, "rgba(5, 9, 7, 0)");
+      ctx.fillStyle = bgGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, maxR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Concentric Range Rings (4 rings)
+      const ringCount = 4;
+      ctx.lineWidth = 1.5;
+      ctx.font = "22px ui-monospace, Menlo, monospace";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "bottom";
+
+      for (let i = 1; i <= ringCount; i++) {
+        const r = (maxR / ringCount) * i;
+        ctx.strokeStyle = i === ringCount ? "rgba(57, 255, 20, 0.45)" : "rgba(57, 255, 20, 0.2)";
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.stroke();
+
+        const ringKm = ((state.radiusKm / ringCount) * i).toFixed(state.radiusKm <= 5 ? 1 : 0);
+        ctx.fillStyle = "rgba(92, 184, 112, 0.65)";
+        ctx.fillText(`${ringKm}km`, cx + 8, cy - r + 24);
+      }
+
+      // Crosshairs & 30-degree Azimuth Ticks
+      for (let deg = 0; deg < 360; deg += 30) {
+        const rad = ((deg - 90) * Math.PI) / 180;
+        const inner = deg % 90 === 0 ? 0 : maxR * 0.94;
+        ctx.strokeStyle = deg % 90 === 0 ? "rgba(57, 255, 20, 0.22)" : "rgba(57, 255, 20, 0.3)";
+        ctx.lineWidth = deg % 90 === 0 ? 1.5 : 1;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(rad) * inner, cy + Math.sin(rad) * inner);
+        ctx.lineTo(cx + Math.cos(rad) * maxR, cy + Math.sin(rad) * maxR);
+        ctx.stroke();
+      }
+
+      // Cardinal Labels (N, E, S, W)
+      ctx.fillStyle = "#5ce679";
+      ctx.font = "bold 26px ui-monospace, Menlo, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const labelOffset = maxR + 28;
+      ctx.fillText("N", cx, cy - labelOffset);
+      ctx.fillText("E", cx + labelOffset, cy);
+      ctx.fillText("S", cx, cy + labelOffset);
+      ctx.fillText("W", cx - labelOffset, cy);
+
+      // Rotating Phosphor Sweep Cone + Leading Edge
+      const sweepRad = ((state.sweepAngleDeg - 90) * Math.PI) / 180;
+      const trailArc = (45 * Math.PI) / 180;
+
+      for (let step = 0; step < 18; step++) {
+        const a1 = sweepRad - (trailArc * step) / 18;
+        const a2 = sweepRad - (trailArc * (step + 1)) / 18;
+        const alpha = 0.14 * (1 - step / 18);
+        ctx.fillStyle = `rgba(57, 255, 20, ${alpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.arc(cx, cy, maxR, a2, a1);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      ctx.strokeStyle = "rgba(140, 255, 115, 0.85)";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(sweepRad) * maxR, cy + Math.sin(sweepRad) * maxR);
+      ctx.stroke();
+
+      // Center Observer Dot
+      ctx.fillStyle = "#39ff14";
+      ctx.beginPath();
+      ctx.arc(cx, cy, 6, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Plot Airborne Aircraft Blips
+      const visible = state.flights.filter((f) => f.distKm <= state.radiusKm);
+      const hitboxes = [];
+
+      visible.forEach((f) => {
+        const normDist = Math.min(1, f.distKm / state.radiusKm);
+        const r = normDist * maxR;
+        const azRad = ((f.bearing - 90) * Math.PI) / 180;
+        const bx = cx + Math.cos(azRad) * r;
+        const by = cy + Math.sin(azRad) * r;
+
+        // Calculate angular proximity to the rotating sweep beam for phosphor persistence glow
+        let angleDiff = (state.sweepAngleDeg - f.bearing + 360) % 360;
+        const persistence = angleDiff < 120 ? 1 - (angleDiff / 120) * 0.45 : 0.55;
+        const isSelected = state.selectedHex === f.hex;
+
+        // Heading velocity leader line
+        if (f.heading !== null && f.heading !== undefined) {
+          const hdgRad = ((f.heading - 90) * Math.PI) / 180;
+          const vecLen = 28;
+          ctx.strokeStyle = isSelected
+            ? "#ffffff"
+            : `rgba(57, 255, 20, ${(0.85 * persistence).toFixed(2)})`;
+          ctx.lineWidth = isSelected ? 3 : 2;
+          ctx.beginPath();
+          ctx.moveTo(bx, by);
+          ctx.lineTo(bx + Math.cos(hdgRad) * vecLen, by + Math.sin(hdgRad) * vecLen);
+          ctx.stroke();
+        }
+
+        // Blip glow & core
+        ctx.fillStyle = isSelected
+          ? "rgba(255, 255, 255, 0.3)"
+          : `rgba(57, 255, 20, ${(0.28 * persistence).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(bx, by, isSelected ? 18 : 13, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = isSelected
+          ? "#ffffff"
+          : `rgba(130, 255, 110, ${persistence.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(bx, by, isSelected ? 7.5 : 6, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Callsign + Altitude Tag (in hundreds of feet, e.g., 042 = 4,200 ft)
+        const flTag = f.altFt !== null ? ` ${String(Math.round(f.altFt / 100)).padStart(3, "0")}` : "";
+        ctx.fillStyle = isSelected
+          ? "#ffffff"
+          : `rgba(140, 255, 130, ${Math.min(1, persistence + 0.2).toFixed(2)})`;
+        ctx.font = isSelected
+          ? "bold 22px ui-monospace, Menlo, monospace"
+          : "20px ui-monospace, Menlo, monospace";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(`${f.callsign}${flTag}`, bx + 14, by - 6);
+
+        hitboxes.push({ hex: f.hex, x: bx, y: by, radius: 34 });
+      });
+
+      state.blipHitboxes = hitboxes;
+      requestAnimationFrame(drawPPI);
+    }
+
+    // Tap/Click Blip Selection
+    ppiCanvas.addEventListener("click", (e) => {
+      const rect = ppiCanvas.getBoundingClientRect();
+      const scaleX = ppiCanvas.width / rect.width;
+      const scaleY = ppiCanvas.height / rect.height;
+      const clickX = (e.clientX - rect.left) * scaleX;
+      const clickY = (e.clientY - rect.top) * scaleY;
+
+      let closest = null;
+      let minDist = Infinity;
+
+      for (const box of state.blipHitboxes) {
+        const d = Math.hypot(clickX - box.x, clickY - box.y);
+        if (d <= box.radius && d < minDist) {
+          minDist = d;
+          closest = box;
+        }
+      }
+
+      if (closest) {
+        state.selectedHex = state.selectedHex === closest.hex ? null : closest.hex;
+        renderFlights();
+        if (state.selectedHex) {
+          const cardEl = document.getElementById(`card-${state.selectedHex}`);
+          if (cardEl) cardEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
+      }
+    });
+
+    // --- Geo & Vector Math ---
     function haversineKm(lat1, lon1, lat2, lon2) {
       const R = 6371;
       const toRad = (d) => (d * Math.PI) / 180;
@@ -478,8 +726,10 @@
           if (f.vRateFpm > 250) vTrend = `Climbing +${f.vRateFpm.toLocaleString()} fpm`;
           else if (f.vRateFpm < -250) vTrend = `Descending ${f.vRateFpm.toLocaleString()} fpm`;
 
+          const selectedClass = state.selectedHex === f.hex ? " selected" : "";
+
           return `
-            <article class="card">
+            <article id="card-${escapeHtml(f.hex)}" class="card${selectedClass}" onclick="selectFlight('${escapeHtml(f.hex)}')">
               <div>
                 <div class="callsign-row">
                   <span class="callsign">${escapeHtml(f.callsign)}</span>
@@ -501,6 +751,11 @@
         })
         .join("");
     }
+
+    window.selectFlight = function(hex) {
+      state.selectedHex = state.selectedHex === hex ? null : hex;
+      renderFlights();
+    };
 
     function escapeHtml(str) {
       return String(str).replace(/[&<>"']/g, (m) => ({
@@ -584,6 +839,7 @@
       }
     });
 
+    requestAnimationFrame(drawPPI);
     requestGPS();
   </script>
 </body>
