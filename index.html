@@ -669,55 +669,12 @@
       processingQueue = false;
     }
 
-    async function fetchFromOpenSkyDirect(lat, lon) {
-      // ~28 km bounding box around user coordinates
-      const dLat = 0.25;
-      const dLon = 0.25 / Math.max(0.2, Math.cos((lat * Math.PI) / 180));
-      const params = new URLSearchParams({
-        lamin: (lat - dLat).toFixed(4),
-        lamax: (lat + dLat).toFixed(4),
-        lomin: (lon - dLon).toFixed(4),
-        lomax: (lon + dLon).toFixed(4)
-      });
-
-      const res = await fetch(`https://opensky-network.org/api/states/all?${params}`);
-      if (!res.ok) throw new Error(`OpenSky HTTP ${res.status}`);
-      const json = await res.json();
-
-      // Normalize OpenSky state vectors into the same schema used by adsb.lol
-      const M_TO_FT = 3.28084;
-      const MS_TO_KTS = 1.94384;
-      const MS_TO_FPM = 196.85;
-
-      const ac = (json.states || [])
-        .filter((s) => s[5] !== null && s[6] !== null && !s[8])
-        .map((s) => ({
-          hex: s[0],
-          flight: (s[1] || "").trim(),
-          lon: s[5],
-          lat: s[6],
-          alt_baro: s[7] !== null ? s[7] * M_TO_FT : (s[13] !== null ? s[13] * M_TO_FT : null),
-          gs: s[9] !== null ? s[9] * MS_TO_KTS : null,
-          track: s[10],
-          baro_rate: s[11] !== null ? s[11] * MS_TO_FPM : 0,
-          t: ""
-        }));
-
-      return { ac, source: "OpenSky Direct (Device IP)" };
-    }
-
     async function fetchAdsbData(lat, lon) {
-      try {
-        const url = `${WORKER_URL}?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&dist=15`;
-        const res = await fetch(url);
-        if (res.status === 429 || !res.ok) {
-          return await fetchFromOpenSkyDirect(lat, lon);
-        }
-        const data = await res.json();
-        return { ac: data.ac || [], source: "ADSB.lol Edge" };
-      } catch {
-        return await fetchFromOpenSkyDirect(lat, lon);
-      }
+      const url = `${WORKER_URL}?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&dist=15`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`Relay HTTP ${res.status}`);
+      const data = await res.json();
+      return { ac: data.ac || [], source: "Edge Relay" };
     }
 
     async function scanSky() {
@@ -841,9 +798,9 @@
     function restartPolling() {
       if (state.timerId) clearInterval(state.timerId);
       if (state.paused || state.lat === null || state.lon === null) return;
-      state.timerId = setInterval(scanSky, 15000);
+      state.timerId = setInterval(scanSky, 20000);
     }
-//upped the scanner timer from 8000 to 15000 ms
+//upped the scanner timer from 15000 to 20000 ms
 
     function setCoords(lat, lon) {
       const numLat = Number(lat);
