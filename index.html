@@ -245,7 +245,7 @@
       <h1>Overhead Bay Radar</h1>
       <div class="subtitle">Direct client-side flight spotter &amp; route resolver</div>
     </div>
-    <span class="pill">Live ADS-B &middot; No Key Needed</span>
+    <span class="pill">Live ADS-B &middot; Edge CORS Relay</span>
   </header>
 
   <section class="controls">
@@ -281,7 +281,7 @@
 
   <div class="status-bar">
     <span id="statusText">Acquiring GPS coordinates...</span>
-    <span>Direct CORS Feed &middot; 8s interval</span>
+    <span>Cloudflare Relay &middot; 8s interval</span>
   </div>
 
   <main id="flightList" class="flight-list">
@@ -289,7 +289,8 @@
   </main>
 
   <script>
-    const ADSB_BASE_URL = "https://api.adsb.lol/v2";
+    // Replace with your deployed Cloudflare Worker URL (no trailing slash)
+    const WORKER_URL = "https://opensky-relay.aarnavbb69.workers.dev/";
     const ROUTE_API_URL = "https://api.adsbdb.com/v0/callsign/";
 
     const routeCache = JSON.parse(sessionStorage.getItem("route_cache_v1") || "{}");
@@ -397,21 +398,21 @@
       }
     }
 
+    async function fetchAdsbData(lat, lon) {
+      const url = `${WORKER_URL}?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&dist=15`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`Relay HTTP ${res.status}`);
+      return res.json();
+    }
+
     async function scanSky() {
       if (state.lat === null || state.lon === null) return;
       if (document.hidden && state.timerId) return;
 
       showError("");
-      // Query 15 nautical miles (~28 km) so toggling 5/15/20/25 km is instant
-      const url = `${ADSB_BASE_URL}/lat/${state.lat.toFixed(4)}/lon/${state.lon.toFixed(4)}/dist/15`;
 
       try {
-        const res = await fetch(url);
-        if (!res.ok) {
-          throw new Error(`ADS-B feed returned HTTP ${res.status}`);
-        }
-
-        const data = await res.json();
+        const data = await fetchAdsbData(state.lat, state.lon);
         const aircraftList = data.ac || [];
 
         state.flights = aircraftList
